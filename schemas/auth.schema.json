@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rajesh-io/solaris/schemas/auth.schema.json",
+  "title": "SOLARIS Auth Profile YAML v1",
+  "type": "object",
+  "required": ["formatVersion", "name", "auth"],
+  "properties": {
+    "formatVersion": { "const": "1" },
+    "name": { "type": "string" },
+    "description": { "type": ["string", "null"] },
+    "auth": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["none", "basic", "bearer", "api-key", "digest", "oauth2", "custom-header"]
+        }
+      }
+    }
+  }
+}

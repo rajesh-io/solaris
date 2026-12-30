@@ -1,0 +1,33 @@
+# SOLARIS Example Collection — Petstore API
+formatVersion: "1"
+
+info:
+  name: Petstore API
+  description: Reference YAML-native collection demonstrating comments, folders, environments, auth inheritance, and tests.
+  version: 1.0.0
+  tags:
+    - example
+    - rest
+
+settings:
+  timeoutMs: 30000
+  followRedirects: true
+  validateCertificates: true
+  maxRedirects: 10
+
+variables:
+  base_url:
+    value: https://jsonplaceholder.typicode.com
+    secret: false
+    enabled: true
+
+auth:
+  type: none
+
+environments:
+  - development
+  - production
+
+folders:
+  - name: Users
+    path: folders/users

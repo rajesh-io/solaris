@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rajesh-io/solaris/schemas/environment.schema.json",
+  "title": "SOLARIS Environment YAML v1",
+  "type": "object",
+  "required": ["formatVersion", "name"],
+  "properties": {
+    "formatVersion": { "const": "1" },
+    "name": { "type": "string" },
+    "description": { "type": ["string", "null"] },
+    "variables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "value": { "type": ["string", "null"] },
+          "secret": { "type": "boolean" },
+          "enabled": { "type": "boolean" },
+          "description": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

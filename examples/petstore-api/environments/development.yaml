@@ -1,0 +1,13 @@
+# Development environment
+# Notice: api_token is marked secret: true with NO value in YAML.
+formatVersion: "1"
+
+name: Development
+variables:
+  base_url:
+    value: https://jsonplaceholder.typicode.com
+    secret: false
+    enabled: true
+  api_token:
+    secret: true
+    enabled: true
