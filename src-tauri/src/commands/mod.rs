@@ -8,8 +8,8 @@ use solaris_core::auth::{
 };
 use solaris_core::collections::{
     create_collection, create_folder, create_request, delete_entry, duplicate_request,
-    load_collection, load_request, move_entry, save_auth_profile, save_collection_config,
-    save_environment, save_raw_yaml, save_request,
+    load_collection, load_request, merge_inherited_headers, move_entry, resolve_folder_chain,
+    save_auth_profile, save_collection_config, save_environment, save_raw_yaml, save_request,
 };
 use solaris_core::exporters::{export_curl, export_openapi_json, export_postman_json};
 use solaris_core::graphql::INTROSPECTION_QUERY;
@@ -117,6 +117,11 @@ pub fn cmd_load_collection(
     let col = load_collection(Path::new(&root_path)).map_err(err_str)?;
     state.watcher.watch(app, col.root_path.clone());
     Ok(col)
+}
+
+#[tauri::command]
+pub fn cmd_unwatch_collection(root_path: String, state: State<'_, AppState>) {
+    state.watcher.unwatch(&root_path);
 }
 
 #[tauri::command]
@@ -402,10 +407,20 @@ pub async fn cmd_execute_request(
         .as_deref()
         .and_then(|r| load_collection(Path::new(r)).ok());
 
+    // Resolve ancestor folder.yaml inheritance chain (outermost → innermost)
+    let folder_chain = match (
+        input.collection_root.as_deref(),
+        input.request_path.as_deref(),
+    ) {
+        (Some(root), Some(rel)) => resolve_folder_chain(Path::new(root), rel),
+        _ => Default::default(),
+    };
+
     let col_vars = loaded_col
         .as_ref()
         .map(|c| c.config.variables.clone())
         .unwrap_or_default();
+    let folder_vars = folder_chain.variables;
     let env_vars = loaded_col
         .as_ref()
         .and_then(|c| {
@@ -421,10 +436,9 @@ pub async fn cmd_execute_request(
         &state,
         input.collection_root.as_deref(),
         input.environment_name.as_deref(),
-        &[&col_vars, &env_vars, &input.request.variables],
+        &[&col_vars, &folder_vars, &env_vars, &input.request.variables],
     );
 
-    let folder_vars = BTreeMap::new();
     let mut var_ctx = VariableContext::from_entries(
         &input.global_variables,
         &col_vars,
@@ -434,16 +448,29 @@ pub async fn cmd_execute_request(
         &resolved_secrets,
     );
 
-    // Pre-request script (sandboxed QuickJS-NG)
+    // Pre-request scripts (collection → folders → request, sandboxed QuickJS-NG)
     let mut pre_logs = Vec::new();
     let mut pre_env_updates = BTreeMap::new();
-    if let Some(pre) = input
+    let mut pre_scripts: Vec<String> = Vec::new();
+    if let Some(col_pre) = loaded_col
+        .as_ref()
+        .and_then(|c| c.config.scripts.as_ref())
+        .and_then(|s| s.pre_request.as_deref())
+        .filter(|s| !s.trim().is_empty())
+    {
+        pre_scripts.push(col_pre.to_string());
+    }
+    pre_scripts.extend(folder_chain.pre_scripts);
+    if let Some(req_pre) = input
         .request
         .scripts
         .as_ref()
         .and_then(|s| s.pre_request.as_deref())
         .filter(|s| !s.trim().is_empty())
     {
+        pre_scripts.push(req_pre.to_string());
+    }
+    for pre in &pre_scripts {
         let flat = var_ctx.flattened();
         match execute_js_sandbox(
             pre,
@@ -504,7 +531,19 @@ pub async fn cmd_execute_request(
         effective_settings.proxy = Some(app_settings.global_proxy.clone());
     }
 
-    // Build profile map for auth inheritance
+    // Merge headers: collection → folders → request (duplicates preserved within same scope)
+    let mut effective_request = input.request.clone();
+    let col_headers = loaded_col
+        .as_ref()
+        .map(|c| c.config.headers.as_slice())
+        .unwrap_or(&[]);
+    effective_request.request.headers = merge_inherited_headers(
+        col_headers,
+        &folder_chain.headers,
+        &input.request.request.headers,
+    );
+
+    // Build profile map for auth inheritance (request → folder → collection → profile)
     let mut profiles: HashMap<String, AuthProfileFile> = HashMap::new();
     if let Some(ref col) = loaded_col {
         for p in &col.auth_profiles {
@@ -513,13 +552,17 @@ pub async fn cmd_execute_request(
         }
     }
     let col_auth = loaded_col.as_ref().and_then(|c| c.config.auth.as_ref());
-    let effective_auth =
-        resolve_effective_auth(&input.request.request.auth, None, col_auth, &profiles);
+    let effective_auth = resolve_effective_auth(
+        &input.request.request.auth,
+        folder_chain.auth.as_ref(),
+        col_auth,
+        &profiles,
+    );
 
     let cancel_token = state.register_cancel(&input.request_id);
     let exec_result = execute_request(
         input.request_id.clone(),
-        &input.request,
+        &effective_request,
         effective_auth,
         &effective_settings,
         &var_ctx,
@@ -531,19 +574,38 @@ pub async fn cmd_execute_request(
 
     match exec_result {
         Ok(mut resp) => {
-            // Declarative YAML tests
-            let mut tests = run_declarative_tests(&input.request.tests, &resp);
+            // Declarative YAML tests (collection → folders → request)
+            let mut all_tests = loaded_col
+                .as_ref()
+                .map(|c| c.config.tests.clone())
+                .unwrap_or_default();
+            all_tests.extend(folder_chain.tests);
+            all_tests.extend(input.request.tests.clone());
+            let mut tests = run_declarative_tests(&all_tests, &resp);
             resp.console_logs.extend(pre_logs);
             resp.env_updates.extend(pre_env_updates);
 
-            // Post-response script (sandboxed QuickJS-NG)
-            if let Some(post) = input
+            // Post-response scripts (collection → folders → request, sandboxed QuickJS-NG)
+            let mut post_scripts: Vec<String> = Vec::new();
+            if let Some(col_post) = loaded_col
+                .as_ref()
+                .and_then(|c| c.config.scripts.as_ref())
+                .and_then(|s| s.post_response.as_deref())
+                .filter(|s| !s.trim().is_empty())
+            {
+                post_scripts.push(col_post.to_string());
+            }
+            post_scripts.extend(folder_chain.post_scripts);
+            if let Some(req_post) = input
                 .request
                 .scripts
                 .as_ref()
                 .and_then(|s| s.post_response.as_deref())
                 .filter(|s| !s.trim().is_empty())
             {
+                post_scripts.push(req_post.to_string());
+            }
+            for post in &post_scripts {
                 let flat = var_ctx.flattened();
                 match execute_js_sandbox(
                     post,
@@ -556,6 +618,11 @@ pub async fn cmd_execute_request(
                     Ok(out) => {
                         tests.extend(out.test_results);
                         resp.console_logs.extend(out.console_logs);
+                        for (k, v) in &out.env_updates {
+                            if let Some(val) = v {
+                                var_ctx.script.insert(k.clone(), val.clone());
+                            }
+                        }
                         resp.env_updates.extend(out.env_updates);
                         if let Some(err) = out.error {
                             resp.console_logs.push(solaris_core::ConsoleEntry {
@@ -720,8 +787,30 @@ pub async fn cmd_run_collection(
                 continue;
             }
         };
-        let eff_auth =
-            resolve_effective_auth(&req.request.auth, None, col.config.auth.as_ref(), &profiles);
+        let folder_chain = resolve_folder_chain(Path::new(&collection_root), &summary.path);
+        let mut req_var_ctx = VariableContext::from_entries(
+            &BTreeMap::new(),
+            &col.config.variables,
+            &folder_chain.variables,
+            &env_vars,
+            &req.variables,
+            &resolved_secrets,
+        );
+        for (k, v) in &var_ctx.script {
+            req_var_ctx.script.insert(k.clone(), v.clone());
+        }
+        let mut effective_req = req.clone();
+        effective_req.request.headers = merge_inherited_headers(
+            &col.config.headers,
+            &folder_chain.headers,
+            &req.request.headers,
+        );
+        let eff_auth = resolve_effective_auth(
+            &req.request.auth,
+            folder_chain.auth.as_ref(),
+            col.config.auth.as_ref(),
+            &profiles,
+        );
         let eff_settings = req
             .settings
             .clone()
@@ -729,26 +818,43 @@ pub async fn cmd_run_collection(
         let tok = tokio_util::sync::CancellationToken::new();
         match execute_request(
             uuid::Uuid::new_v4().to_string(),
-            &req,
+            &effective_req,
             eff_auth,
             &eff_settings,
-            &var_ctx,
+            &req_var_ctx,
             app_settings.max_response_bytes,
             tok,
         )
         .await
         {
             Ok(resp) => {
-                let mut tests = run_declarative_tests(&req.tests, &resp);
-                if let Some(post) = req
+                let mut all_tests = col.config.tests.clone();
+                all_tests.extend(folder_chain.tests);
+                all_tests.extend(req.tests.clone());
+                let mut tests = run_declarative_tests(&all_tests, &resp);
+                let mut post_scripts: Vec<String> = Vec::new();
+                if let Some(col_post) = col
+                    .config
                     .scripts
                     .as_ref()
                     .and_then(|s| s.post_response.as_deref())
                     .filter(|s| !s.trim().is_empty())
                 {
+                    post_scripts.push(col_post.to_string());
+                }
+                post_scripts.extend(folder_chain.post_scripts);
+                if let Some(req_post) = req
+                    .scripts
+                    .as_ref()
+                    .and_then(|s| s.post_response.as_deref())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    post_scripts.push(req_post.to_string());
+                }
+                for post in &post_scripts {
                     if let Ok(out) = execute_js_sandbox(
                         post,
-                        &var_ctx.flattened(),
+                        &req_var_ctx.flattened(),
                         &resp.resolved_request.method,
                         &resp.resolved_request.url,
                         Some(&resp),
@@ -757,6 +863,7 @@ pub async fn cmd_run_collection(
                         tests.extend(out.test_results);
                         for (k, v) in out.env_updates {
                             if let Some(val) = v {
+                                req_var_ctx.script.insert(k.clone(), val.clone());
                                 var_ctx.script.insert(k, val);
                             }
                         }

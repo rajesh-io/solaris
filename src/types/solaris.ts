@@ -484,10 +484,12 @@ export interface OpenTab {
   rawYaml: string;
   dirty: boolean;
   sending: boolean;
+  activeRequestId?: string | null;
+  conflictDetected?: boolean;
   response?: HttpResponse | null;
   error?: string | null;
   activeSubTab: "params" | "headers" | "body" | "auth" | "scripts" | "tests" | "settings" | "yaml";
-  activeRespTab: "pretty" | "raw" | "preview" | "headers" | "cookies" | "tests" | "timing" | "request";
+  activeRespTab: "pretty" | "raw" | "preview" | "headers" | "cookies" | "tests" | "timing" | "request" | "examples";
 }
 
 export function methodColor(method: string): string {

@@ -5,6 +5,21 @@ All notable changes to **SOLARIS** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Added
+- **Collection & Nested `folder.yaml` Inheritance:** Real outermost-to-innermost resolution of variables, authentication, headers (with duplicate preservation), pre/post scripts, and declarative YAML tests in both single-request execution and the Collection Runner (`resolve_folder_chain` + `merge_inherited_headers`).
+- **Saved Response Examples & JSON Diff Comparison:** Save live HTTP responses directly into the request YAML (`examples:`) via **Save Example**, and compare any saved example against the latest response via Rust `diff_json`.
+- **Request Builder Upgrades:** Custom HTTP method verbs (`PROPFIND`, `PURGE`, etc.), **Bulk Edit** mode for headers (preserving duplicates and `//` disabled lines), one-click **Copy as cURL**, and native **Browse…** file picker for binary bodies.
+- **External Conflict Resolution UX:** Dedicated **Reload from Disk** vs **Overwrite Disk** banner when `FileConflict` protects an externally modified YAML file.
+- **Keyboard Navigation:** Added `Ctrl+Tab` / `Ctrl+Shift+Tab` tab cycling.
+- **Unified Branding & Screenshots:** Canonical emblem generated from `scripts/generate_brand_assets.py` across UI, Windows ICO, docs, and 1280×640 GitHub social preview, plus real Dark/YAML/Light screenshots in `README.md`.
+
+### Fixed
+- **In-Flight Request Cancellation:** Fixed `cancelActiveTab()` to track `activeRequestId` while a request is sending (previously read `tab.response.requestId`, which was `null` in-flight).
+- **File Watcher Cleanup:** Wired `cmd_unwatch_collection` when closing a collection from the workspace.
+- **UI Polish:** Single-line command search button and clean compact HTTP badges (`DEL`, `OPT`, `PTCH`).
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

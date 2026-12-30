@@ -1,14 +1,16 @@
 use crate::error::{SolarisError, SolarisResult};
 use crate::models::{
-    AuthProfileFile, CollectionFile, CollectionTreeNode, EnvironmentFile, LoadedAuthProfile,
-    LoadedCollection, LoadedEnvironment, LoadedRequest, LoadedRequestSummary, RequestFile,
+    AuthConfig, AuthProfileFile, CollectionFile, CollectionTreeNode, EnvironmentFile, HeaderEntry,
+    LoadedAuthProfile, LoadedCollection, LoadedEnvironment, LoadedRequest, LoadedRequestSummary,
+    RequestFile, TestAssertion, VariableEntry,
 };
 use crate::security::{safe_join, sha256_hex, slugify_filename};
 use crate::yaml::{
-    parse_auth_profile, parse_collection, parse_environment, parse_request, patch_collection_yaml,
-    patch_environment_yaml, patch_request_yaml, starter_collection_yaml, starter_environment_yaml,
-    starter_request_yaml, to_yaml_string,
+    parse_auth_profile, parse_collection, parse_environment, parse_folder_config, parse_request,
+    patch_collection_yaml, patch_environment_yaml, patch_request_yaml, starter_collection_yaml,
+    starter_environment_yaml, starter_request_yaml, to_yaml_string,
 };
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -572,6 +574,94 @@ pub fn save_auth_profile(
     })
 }
 
+/// Aggregated configuration inherited from ancestor `folder.yaml` files (outermost → innermost).
+#[derive(Debug, Default, Clone)]
+pub struct FolderInheritance {
+    pub variables: BTreeMap<String, VariableEntry>,
+    pub auth: Option<AuthConfig>,
+    pub headers: Vec<HeaderEntry>,
+    pub pre_scripts: Vec<String>,
+    pub post_scripts: Vec<String>,
+    pub tests: Vec<TestAssertion>,
+}
+
+/// Walk ancestor directories of `request_rel_path` inside `collection_root` and merge any `folder.yaml`
+/// configs from outermost to innermost folder (path-traversal safe).
+pub fn resolve_folder_chain(collection_root: &Path, request_rel_path: &str) -> FolderInheritance {
+    let mut out = FolderInheritance::default();
+    let req_path = match safe_join(collection_root, request_rel_path) {
+        Ok(p) => p,
+        Err(_) => return out,
+    };
+
+    let mut dirs = Vec::new();
+    let mut cur = req_path.parent();
+    while let Some(dir) = cur {
+        if dir == collection_root || !dir.starts_with(collection_root) {
+            break;
+        }
+        dirs.push(dir.to_path_buf());
+        cur = dir.parent();
+    }
+    dirs.reverse();
+
+    for dir in dirs {
+        let cfg_path = dir.join("folder.yaml");
+        if !cfg_path.is_file() {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&cfg_path)
+            && let Ok(cfg) = parse_folder_config(&raw)
+        {
+            for (k, v) in cfg.variables {
+                out.variables.insert(k, v);
+            }
+            if let Some(a) = cfg.auth
+                && !matches!(a, AuthConfig::Inherit)
+            {
+                out.auth = Some(a);
+            }
+            if !cfg.headers.is_empty() {
+                out.headers = merge_inherited_headers(&out.headers, &cfg.headers, &[]);
+            }
+            if let Some(scripts) = cfg.scripts {
+                if let Some(pre) = scripts.pre_request.filter(|s| !s.trim().is_empty()) {
+                    out.pre_scripts.push(pre);
+                }
+                if let Some(post) = scripts.post_response.filter(|s| !s.trim().is_empty()) {
+                    out.post_scripts.push(post);
+                }
+            }
+            out.tests.extend(cfg.tests);
+        }
+    }
+
+    out
+}
+
+/// Merge inherited headers (collection → folder) beneath request headers.
+/// If the request defines a header with the same name (case-insensitive), the request's header(s) win;
+/// duplicate headers defined within the same scope are preserved.
+pub fn merge_inherited_headers(
+    collection_headers: &[HeaderEntry],
+    folder_headers: &[HeaderEntry],
+    request_headers: &[HeaderEntry],
+) -> Vec<HeaderEntry> {
+    let mut merged: Vec<HeaderEntry> = Vec::new();
+
+    for layer in [collection_headers, folder_headers, request_headers] {
+        let layer_keys: std::collections::BTreeSet<String> = layer
+            .iter()
+            .filter(|h| !h.key.trim().is_empty())
+            .map(|h| h.key.trim().to_ascii_lowercase())
+            .collect();
+        merged.retain(|existing| !layer_keys.contains(&existing.key.trim().to_ascii_lowercase()));
+        merged.extend(layer.iter().cloned());
+    }
+
+    merged
+}
+
 fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
     let mut entries: Vec<PathBuf> = fs::read_dir(dir)
         .map(|rd| rd.flatten().map(|e| e.path()).collect())
@@ -644,5 +734,105 @@ request:
                 .contains("# Keep this comment when URL changes")
         );
         assert!(saved.raw_yaml.contains("{{base_url}}/v2/items"));
+    }
+
+    #[test]
+    fn resolves_nested_folder_inheritance_and_merges_headers() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("folders/v1/users")).unwrap();
+
+        let outer_folder = r#"formatVersion: "1"
+info:
+  name: API v1
+variables:
+  api_ver:
+    value: "v1"
+    secret: false
+    enabled: true
+  shared:
+    value: "from-outer"
+    secret: false
+    enabled: true
+auth:
+  type: bearer
+  token: "outer-token"
+  prefix: Bearer
+headers:
+  - key: X-API-Version
+    value: "1"
+    enabled: true
+  - key: X-Scope
+    value: "outer"
+    enabled: true
+tests:
+  - name: Outer test
+    type: status
+    expected: 200
+    enabled: true
+"#;
+        let inner_folder = r#"formatVersion: "1"
+info:
+  name: Users
+variables:
+  shared:
+    value: "from-inner"
+    secret: false
+    enabled: true
+headers:
+  - key: X-Scope
+    value: "inner"
+    enabled: true
+tests:
+  - name: Inner test
+    type: response-time-lt
+    expected: 5000
+    enabled: true
+"#;
+        atomic_write(&root.join("folders/v1/folder.yaml"), outer_folder).unwrap();
+        atomic_write(&root.join("folders/v1/users/folder.yaml"), inner_folder).unwrap();
+
+        let chain = resolve_folder_chain(root, "folders/v1/users/get-users.yaml");
+        assert_eq!(chain.variables["api_ver"].value.as_deref(), Some("v1"));
+        assert_eq!(
+            chain.variables["shared"].value.as_deref(),
+            Some("from-inner")
+        );
+        assert!(matches!(chain.auth, Some(AuthConfig::Bearer { .. })));
+        assert_eq!(chain.tests.len(), 2);
+
+        let merged = merge_inherited_headers(
+            &[HeaderEntry {
+                key: "Accept".into(),
+                value: "application/json".into(),
+                enabled: true,
+                description: None,
+            }],
+            &chain.headers,
+            &[
+                HeaderEntry {
+                    key: "X-Custom".into(),
+                    value: "a".into(),
+                    enabled: true,
+                    description: None,
+                },
+                HeaderEntry {
+                    key: "X-Custom".into(),
+                    value: "b".into(),
+                    enabled: true,
+                    description: None,
+                },
+            ],
+        );
+        // X-Scope overridden by inner folder, X-Custom duplicates preserved, Accept inherited
+        assert_eq!(
+            merged
+                .iter()
+                .find(|h| h.key == "X-Scope")
+                .map(|h| h.value.as_str()),
+            Some("inner")
+        );
+        assert_eq!(merged.iter().filter(|h| h.key == "X-Custom").count(), 2);
+        assert!(merged.iter().any(|h| h.key == "Accept"));
     }
 }

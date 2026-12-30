@@ -29,6 +29,7 @@ pub fn run() {
             // Collections & FS
             commands::cmd_create_collection,
             commands::cmd_load_collection,
+            commands::cmd_unwatch_collection,
             commands::cmd_save_collection_config,
             commands::cmd_create_folder,
             commands::cmd_create_request,

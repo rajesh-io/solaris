@@ -73,7 +73,6 @@ impl CollectionWatcher {
         }
     }
 
-    #[allow(dead_code)]
     pub fn unwatch(&self, collection_root: &str) {
         if let Ok(mut map) = self.watchers.lock() {
             map.remove(collection_root);

@@ -123,11 +123,17 @@ export const App: React.FC = () => {
       } else if (mod && e.key.toLowerCase() === "b") {
         e.preventDefault();
         toggleSidebar();
+      } else if (mod && e.key === "Tab" && tabs.length > 1) {
+        e.preventDefault();
+        const curIdx = tabs.findIndex((t) => t.id === activeTabId);
+        const dir = e.shiftKey ? -1 : 1;
+        const nextIdx = (curIdx + dir + tabs.length) % tabs.length;
+        setActiveTab(tabs[nextIdx].id);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTabId, closeTab, openNewTab, reopenClosedTab, saveActiveTab, sendActiveTab, setActiveView, setCommandPaletteOpen, toggleSidebar]);
+  }, [activeTabId, tabs, setActiveTab, closeTab, openNewTab, reopenClosedTab, saveActiveTab, sendActiveTab, setActiveView, setCommandPaletteOpen, toggleSidebar]);
 
   const startResizeSidebar = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -528,7 +534,7 @@ export const App: React.FC = () => {
         </div>
         <div className="flex items-center gap-3 font-mono-code">
           <span>Rust · reqwest · rustls · oneyaml</span>
-          <span>v0.1.0</span>
+          <span>v0.2.0</span>
         </div>
       </footer>
 

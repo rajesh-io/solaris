@@ -2,26 +2,31 @@ import React, { useMemo, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
+  BookmarkPlus,
   CheckCircle2,
   Copy,
   Download,
+  GitCompare,
   Loader2,
   ShieldAlert,
   Sparkles,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { useAppStore } from "@/stores/useAppStore";
 import { ipc, isTauri } from "@/lib/ipc";
 import { CodeEditor, type EditorLanguage } from "@/components/CodeEditor";
-import { formatBytes, type OpenTab } from "@/types/solaris";
+import { formatBytes, type JsonDiffEntry, type OpenTab, type SavedExample } from "@/types/solaris";
 
 interface ResponsePaneProps {
   tab: OpenTab;
 }
 
 export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
-  const { updateTabMeta, settings, toast } = useAppStore();
+  const { updateTabMeta, updateTabRequest, settings, toast } = useAppStore();
   const [prettyMode, setPrettyMode] = useState<"formatted" | "minified">("formatted");
+  const [diffEntries, setDiffEntries] = useState<JsonDiffEntry[] | null>(null);
+  const [diffTargetName, setDiffTargetName] = useState<string | null>(null);
 
   const resp = tab.response;
 
@@ -72,6 +77,48 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
     if (path) {
       await ipc.saveTextFile(path, formattedBody || resp.bodyText);
       toast("Response saved to disk", "success");
+    }
+  };
+
+  const handleSaveAsExample = () => {
+    if (!resp) return;
+    const defaultName = `${resp.status} ${resp.statusText || "Example"}`;
+    const name = window.prompt("Save response example as:", defaultName);
+    if (!name?.trim()) return;
+    const example: SavedExample = {
+      name: name.trim(),
+      status: resp.status,
+      statusText: resp.statusText,
+      headers: resp.headers.slice(0, 20),
+      body: resp.bodyText ?? "",
+      contentType: resp.contentType ?? null,
+    };
+    updateTabRequest(tab.id, (r) => ({
+      ...r,
+      examples: [...(r.examples ?? []), example],
+    }));
+    updateTabMeta(tab.id, { activeRespTab: "examples" });
+    toast(`Added example "${example.name}" — press Ctrl+S to persist to YAML`, "success");
+  };
+
+  const handleCompareExample = async (ex: SavedExample) => {
+    if (!resp?.bodyText) return;
+    try {
+      if (isTauri()) {
+        const entries = await ipc.diffJson(ex.body, resp.bodyText);
+        setDiffEntries(entries);
+        setDiffTargetName(ex.name);
+      } else {
+        const same = ex.body.trim() === resp.bodyText.trim();
+        setDiffEntries(
+          same
+            ? []
+            : [{ path: "$", kind: "changed", left: ex.body.slice(0, 120), right: resp.bodyText.slice(0, 120) }],
+        );
+        setDiffTargetName(ex.name);
+      }
+    } catch (err) {
+      toast("JSON comparison failed", "error", String(err));
     }
   };
 
@@ -126,6 +173,7 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
           : "var(--danger)";
 
   const passedTests = resp.testResults.filter((t) => t.passed).length;
+  const savedExamples = tab.request.examples ?? [];
 
   const respTabs: { id: OpenTab["activeRespTab"]; label: string; badge?: string }[] = [
     { id: "pretty", label: "Pretty" },
@@ -140,6 +188,7 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
     },
     { id: "timing", label: "Timing" },
     { id: "request", label: "Request" },
+    { id: "examples", label: "Examples", badge: savedExamples.length ? String(savedExamples.length) : undefined },
   ];
 
   return (
@@ -176,6 +225,14 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
               {prettyMode === "formatted" ? "Minify" : "Format"}
             </button>
           )}
+          <button
+            onClick={handleSaveAsExample}
+            title="Save Response as YAML Example"
+            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-2)]"
+          >
+            <BookmarkPlus className="w-3 h-3" />
+            Save Example
+          </button>
           <button
             onClick={() => void handleCopy()}
             title="Copy Response"
@@ -455,6 +512,101 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ tab }) => {
                 <pre className="text-xs font-mono-code bg-[var(--bg-1)] border border-[var(--border)] rounded p-2.5 overflow-auto max-h-48">
                   {resp.resolvedRequest.bodyPreview}
                 </pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab.activeRespTab === "examples" && (
+          <div className="h-full overflow-auto p-3 flex flex-col gap-3">
+            {savedExamples.length === 0 ? (
+              <div className="text-xs text-[var(--text-muted)] p-2">
+                No saved examples yet. Click <strong>Save Example</strong> above to store this response inside the request YAML file.
+              </div>
+            ) : (
+              savedExamples.map((ex, i) => (
+                <div
+                  key={`${ex.name}-${i}`}
+                  className="rounded border border-[var(--border)] bg-[var(--bg-1)] p-3 flex flex-col gap-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono-code font-bold text-[var(--success)]">
+                        {ex.status}
+                      </span>
+                      <span className="font-medium truncate">{ex.name}</span>
+                      <span className="text-[10.5px] text-[var(--text-muted)] font-mono-code">
+                        {formatBytes(ex.body.length)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => void handleCompareExample(ex)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--border)] hover:bg-[var(--bg-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <GitCompare className="w-3 h-3" /> Compare Diff
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateTabRequest(tab.id, (r) => ({
+                            ...r,
+                            examples: (r.examples ?? []).filter((_, idx) => idx !== i),
+                          }));
+                          if (diffTargetName === ex.name) {
+                            setDiffEntries(null);
+                            setDiffTargetName(null);
+                          }
+                        }}
+                        title="Delete example"
+                        className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="text-[11px] font-mono-code bg-[var(--bg-0)] border border-[var(--border)] rounded p-2 max-h-36 overflow-auto select-text">
+                    {ex.body || "[empty body]"}
+                  </pre>
+                </div>
+              ))
+            )}
+
+            {diffEntries !== null && (
+              <div className="rounded border border-[var(--border-strong)] bg-[var(--bg-1)] p-3 flex flex-col gap-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">
+                    JSON Diff vs &ldquo;{diffTargetName}&rdquo; ({diffEntries.length} difference{diffEntries.length === 1 ? "" : "s"})
+                  </span>
+                  <button
+                    onClick={() => {
+                      setDiffEntries(null);
+                      setDiffTargetName(null);
+                    }}
+                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                {diffEntries.length === 0 ? (
+                  <div className="text-[var(--success)] text-[11.5px]">Responses match identically.</div>
+                ) : (
+                  <div className="flex flex-col gap-1 font-mono-code text-[11px] max-h-48 overflow-auto">
+                    {diffEntries.map((d, i) => (
+                      <div
+                        key={i}
+                        className={`px-2 py-1 rounded ${
+                          d.kind === "added"
+                            ? "bg-[var(--success-soft)] text-[var(--success)]"
+                            : d.kind === "removed"
+                              ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                              : "bg-[var(--warning-soft)] text-[var(--warning)]"
+                        }`}
+                      >
+                        [{d.kind.toUpperCase()}] {d.path}: {JSON.stringify(d.left)} → {JSON.stringify(d.right)}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

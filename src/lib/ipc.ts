@@ -56,6 +56,7 @@ export const ipc = {
   createCollection: (parentDir: string, name: string, description: string, includeGitignore: boolean) =>
     invoke<LoadedCollection>("cmd_create_collection", { parentDir, name, description, includeGitignore }),
   loadCollection: (rootPath: string) => invoke<LoadedCollection>("cmd_load_collection", { rootPath }),
+  unwatchCollection: (rootPath: string) => invoke<void>("cmd_unwatch_collection", { rootPath }),
   saveCollectionConfig: (rootPath: string, config: CollectionFile, expectedHash?: string | null) =>
     invoke<string>("cmd_save_collection_config", { rootPath, config, expectedHash }),
   createFolder: (collectionRoot: string, parentRelPath: string | null, name: string) =>

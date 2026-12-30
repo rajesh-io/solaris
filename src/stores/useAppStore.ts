@@ -83,7 +83,8 @@ interface AppState {
   updateTabRequest: (tabId: string, updater: (req: RequestFile) => RequestFile, rawYaml?: string) => void;
   updateTabRawYaml: (tabId: string, rawYaml: string, parsed?: RequestFile) => void;
   updateTabMeta: (tabId: string, patch: Partial<OpenTab>) => void;
-  saveActiveTab: (forceRaw?: boolean) => Promise<void>;
+  saveActiveTab: (forceRaw?: boolean, ignoreConflict?: boolean) => Promise<void>;
+  reloadActiveTabFromDisk: () => Promise<void>;
   sendActiveTab: () => Promise<void>;
   cancelActiveTab: () => Promise<void>;
 
@@ -372,6 +373,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeCollectionFromView: (rootPath) => {
+    if (isTauri()) {
+      void ipc.unwatchCollection(rootPath);
+    }
     set((s) => {
       const next = s.collections.filter((c) => c.rootPath !== rootPath);
       if (isTauri()) {
@@ -535,7 +539,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  saveActiveTab: async (forceRaw = false) => {
+  saveActiveTab: async (forceRaw = false, ignoreConflict = false) => {
     const state = get();
     const tab = state.tabs.find((t) => t.id === state.activeTabId);
     if (!tab) return;
@@ -568,6 +572,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                   fileHash: saved.fileHash,
                   rawYaml: saved.rawYaml,
                   dirty: false,
+                  conflictDetected: false,
                 }
               : t,
           ),
@@ -577,8 +582,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         return;
       }
 
+      const expectedHash = ignoreConflict ? null : tab.fileHash;
       if (forceRaw || tab.activeSubTab === "yaml") {
-        const newHash = await ipc.saveRawYaml(colRoot, tab.relativePath, tab.rawYaml, tab.fileHash);
+        const newHash = await ipc.saveRawYaml(colRoot, tab.relativePath, tab.rawYaml, expectedHash);
         let parsed = tab.request;
         try {
           parsed = await ipc.parseRequestYaml(tab.rawYaml);
@@ -588,16 +594,29 @@ export const useAppStore = create<AppState>((set, get) => ({
         set((s) => ({
           tabs: s.tabs.map((t) =>
             t.id === tab.id
-              ? { ...t, fileHash: newHash, request: parsed, title: parsed.info.name, dirty: false }
+              ? {
+                  ...t,
+                  fileHash: newHash,
+                  request: parsed,
+                  title: parsed.info.name,
+                  dirty: false,
+                  conflictDetected: false,
+                }
               : t,
           ),
         }));
       } else {
-        const saved = await ipc.saveRequest(colRoot, tab.relativePath, tab.request, tab.fileHash);
+        const saved = await ipc.saveRequest(colRoot, tab.relativePath, tab.request, expectedHash);
         set((s) => ({
           tabs: s.tabs.map((t) =>
             t.id === tab.id
-              ? { ...t, fileHash: saved.fileHash, rawYaml: saved.rawYaml, dirty: false }
+              ? {
+                  ...t,
+                  fileHash: saved.fileHash,
+                  rawYaml: saved.rawYaml,
+                  dirty: false,
+                  conflictDetected: false,
+                }
               : t,
           ),
         }));
@@ -607,10 +626,45 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (err) {
       const msg = String(err);
       if (msg.toLowerCase().includes("conflict")) {
-        get().toast("External modification conflict", "warning", msg);
+        set((s) => ({
+          tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, conflictDetected: true } : t)),
+        }));
+        get().toast(
+          "External modification conflict",
+          "warning",
+          "Use Reload or Overwrite in the request bar banner.",
+        );
       } else {
         get().toast("Failed to save request", "error", msg);
       }
+    }
+  },
+
+  reloadActiveTabFromDisk: async () => {
+    const state = get();
+    const tab = state.tabs.find((t) => t.id === state.activeTabId);
+    if (!tab || !tab.collectionRoot || !tab.relativePath || !isTauri()) return;
+    try {
+      const loaded = await ipc.loadRequest(tab.collectionRoot, tab.relativePath);
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tab.id
+            ? {
+                ...t,
+                title: loaded.data.info.name,
+                fileHash: loaded.fileHash,
+                request: loaded.data,
+                rawYaml: loaded.rawYaml,
+                dirty: false,
+                conflictDetected: false,
+              }
+            : t,
+        ),
+      }));
+      await get().refreshCollection(tab.collectionRoot);
+      get().toast(`Reloaded ${tab.relativePath} from disk`, "info");
+    } catch (err) {
+      get().toast("Failed to reload request", "error", String(err));
     }
   },
 
@@ -631,7 +685,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const requestId = `req-${makeId()}`;
     set((s) => ({
       tabs: s.tabs.map((t) =>
-        t.id === tab.id ? { ...t, sending: true, error: null, response: null } : t,
+        t.id === tab.id
+          ? { ...t, sending: true, activeRequestId: requestId, error: null, response: null }
+          : t,
       ),
     }));
 
@@ -651,6 +707,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             ? {
                 ...t,
                 sending: false,
+                activeRequestId: null,
                 response: resp,
                 error: null,
                 activeRespTab:
@@ -691,7 +748,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (err) {
       set((s) => ({
         tabs: s.tabs.map((t) =>
-          t.id === tab.id ? { ...t, sending: false, error: String(err) } : t,
+          t.id === tab.id
+            ? { ...t, sending: false, activeRequestId: null, error: String(err) }
+            : t,
         ),
       }));
     }
@@ -700,11 +759,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   cancelActiveTab: async () => {
     const tab = get().tabs.find((t) => t.id === get().activeTabId);
     if (!tab || !tab.sending) return;
-    if (tab.response?.requestId) {
-      await ipc.cancelRequest(tab.response.requestId);
+    if (tab.activeRequestId && isTauri()) {
+      await ipc.cancelRequest(tab.activeRequestId);
     }
     set((s) => ({
-      tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, sending: false } : t)),
+      tabs: s.tabs.map((t) =>
+        t.id === tab.id ? { ...t, sending: false, activeRequestId: null } : t,
+      ),
     }));
   },
 

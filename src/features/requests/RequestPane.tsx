@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle,
   CheckCircle2,
   Code2,
+  FolderOpen,
   KeyRound,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Send,
   ShieldAlert,
   Sparkles,
   Square,
+  Terminal,
   Trash2,
 } from "lucide-react";
 import { useAppStore } from "@/stores/useAppStore";
@@ -21,6 +25,7 @@ import { KeyValueEditor } from "./KeyValueEditor";
 import {
   methodColor,
   type AuthConfig,
+  type HeaderEntry,
   type OpenTab,
   type RequestBody,
   type TestAssertion,
@@ -41,6 +46,34 @@ const COMMON_HEADERS = [
   "X-Request-ID",
 ];
 
+function serializeHeadersBulk(headers: HeaderEntry[]): string {
+  return headers
+    .map((h) => `${h.enabled ? "" : "// "}${h.key}: ${h.value}`)
+    .join("\n");
+}
+
+function parseHeadersBulk(text: string): HeaderEntry[] {
+  const out: HeaderEntry[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    let enabled = true;
+    let line = trimmed;
+    if (line.startsWith("//") || line.startsWith("#")) {
+      enabled = false;
+      line = line.replace(/^(\/\/|#)\s*/, "");
+    }
+    const idx = line.indexOf(":");
+    if (idx <= 0) continue;
+    out.push({
+      key: line.slice(0, idx).trim(),
+      value: line.slice(idx + 1).trim(),
+      enabled,
+    });
+  }
+  return out;
+}
+
 interface RequestPaneProps {
   tab: OpenTab;
 }
@@ -55,6 +88,7 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
     updateTabRawYaml,
     updateTabMeta,
     saveActiveTab,
+    reloadActiveTabFromDisk,
     sendActiveTab,
     cancelActiveTab,
     settings,
@@ -63,6 +97,8 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
 
   const [yamlDiags, setYamlDiags] = useState<YamlDiagnostic[]>([]);
   const [pkceState, setPkceState] = useState<{ codeVerifier: string; state: string } | null>(null);
+  const [bulkHeaders, setBulkHeaders] = useState(false);
+  const [bulkText, setBulkText] = useState("");
   const [oauthCode, setOauthCode] = useState("");
 
   const activeCol = useMemo(
@@ -215,13 +251,23 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
         {/* Editable method + URL group */}
         <div className="flex-1 flex items-center rounded border border-[var(--border-strong)] bg-[var(--bg-0)] overflow-hidden focus-within:border-[var(--accent)] transition-colors">
           <select
-            value={tab.request.request.method}
-            onChange={(e) =>
+            value={HTTP_METHODS.includes(tab.request.request.method.toUpperCase()) ? tab.request.request.method.toUpperCase() : "__CUSTOM__"}
+            onChange={(e) => {
+              if (e.target.value === "__CUSTOM__") {
+                const verb = window.prompt("Enter custom HTTP method (e.g. PROPFIND, PURGE, LINK):", tab.request.request.method);
+                if (verb?.trim()) {
+                  updateTabRequest(tab.id, (r) => ({
+                    ...r,
+                    request: { ...r.request, method: verb.trim().toUpperCase() },
+                  }));
+                }
+                return;
+              }
               updateTabRequest(tab.id, (r) => ({
                 ...r,
                 request: { ...r.request, method: e.target.value },
-              }))
-            }
+              }));
+            }}
             style={{ color: methodColor(tab.request.request.method) }}
             className="bg-transparent font-mono-code font-bold text-[12px] pl-2.5 pr-1 py-1.5 cursor-pointer border-r border-[var(--border)] focus:outline-none"
           >
@@ -230,6 +276,14 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
                 {m}
               </option>
             ))}
+            {!HTTP_METHODS.includes(tab.request.request.method.toUpperCase()) && (
+              <option value="__CUSTOM__" className="bg-[var(--bg-1)] text-[var(--text-primary)]">
+                {tab.request.request.method.toUpperCase()}
+              </option>
+            )}
+            <option value="__CUSTOM__" className="bg-[var(--bg-1)] text-[var(--text-secondary)]">
+              Custom…
+            </option>
           </select>
           <input
             value={tab.request.request.url}
@@ -265,6 +319,25 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
           ))}
         </select>
 
+        {/* Copy as cURL */}
+        <button
+          onClick={async () => {
+            try {
+              const curl = isTauri()
+                ? await ipc.exportCurl(tab.request)
+                : `curl -X ${tab.request.request.method} '${tab.request.request.url}'`;
+              await navigator.clipboard.writeText(curl);
+              toast("Copied as cURL command", "success");
+            } catch (err) {
+              toast("Could not copy cURL", "error", String(err));
+            }
+          }}
+          title="Copy Request as cURL"
+          className="p-1.5 rounded border border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-0)] hover:bg-[var(--bg-2)] hover:text-[var(--text-primary)]"
+        >
+          <Terminal className="w-3.5 h-3.5" />
+        </button>
+
         {/* Save */}
         <button
           onClick={() => void saveActiveTab()}
@@ -299,6 +372,30 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
           </button>
         )}
       </div>
+
+      {/* External File Conflict Resolution Banner */}
+      {tab.conflictDetected && (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--danger-soft)] border-b border-[var(--danger)]/35 text-[11.5px] text-[var(--danger)]">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            This YAML file was modified externally since you loaded it. Save blocked to protect your changes.
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => void reloadActiveTabFromDisk()}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-0)] border border-[var(--border-strong)] text-[var(--text-primary)] text-[11px] font-medium hover:bg-[var(--bg-2)]"
+            >
+              <RefreshCw className="w-3 h-3" /> Reload from Disk
+            </button>
+            <button
+              onClick={() => void saveActiveTab(false, true)}
+              className="px-2 py-0.5 rounded bg-[var(--danger)] text-white text-[11px] font-medium hover:opacity-90"
+            >
+              Overwrite Disk
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* TLS Warning Banner */}
       {tlsDisabled && (
@@ -355,16 +452,59 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
         )}
 
         {tab.activeSubTab === "headers" && (
-          <KeyValueEditor
-            rows={tab.request.request.headers}
-            onChange={(headers) =>
-              updateTabRequest(tab.id, (r) => ({ ...r, request: { ...r.request, headers } }))
-            }
-            keyPlaceholder="Header Name"
-            valuePlaceholder="Header Value"
-            keySuggestions={COMMON_HEADERS}
-            addLabel="Add header (duplicates preserved)"
-          />
+          <div className="h-full flex flex-col">
+            <div className="flex items-center justify-between px-3 py-1 border-b border-[var(--border)] bg-[var(--bg-1)] text-[11px]">
+              <span className="text-[var(--text-muted)]">
+                {bulkHeaders ? "Bulk edit — prefix a line with // to disable" : "Repeated headers are preserved"}
+              </span>
+              <button
+                onClick={() => {
+                  if (!bulkHeaders) {
+                    setBulkText(serializeHeadersBulk(tab.request.request.headers));
+                    setBulkHeaders(true);
+                  } else {
+                    const parsed = parseHeadersBulk(bulkText);
+                    updateTabRequest(tab.id, (r) => ({
+                      ...r,
+                      request: { ...r.request, headers: parsed },
+                    }));
+                    setBulkHeaders(false);
+                  }
+                }}
+                className="px-2 py-0.5 rounded border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-2)]"
+              >
+                {bulkHeaders ? "Key-Value Edit" : "Bulk Edit"}
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              {bulkHeaders ? (
+                <textarea
+                  value={bulkText}
+                  onChange={(e) => {
+                    setBulkText(e.target.value);
+                    const parsed = parseHeadersBulk(e.target.value);
+                    updateTabRequest(tab.id, (r) => ({
+                      ...r,
+                      request: { ...r.request, headers: parsed },
+                    }));
+                  }}
+                  placeholder={"Accept: application/json\nX-Custom: value-1\n// Disabled-Header: ignored"}
+                  className="w-full h-full p-3 bg-[var(--bg-0)] font-mono-code text-[12px] text-[var(--text-primary)] focus:outline-none resize-none"
+                />
+              ) : (
+                <KeyValueEditor
+                  rows={tab.request.request.headers}
+                  onChange={(headers) =>
+                    updateTabRequest(tab.id, (r) => ({ ...r, request: { ...r.request, headers } }))
+                  }
+                  keyPlaceholder="Header Name"
+                  valuePlaceholder="Header Value"
+                  keySuggestions={COMMON_HEADERS}
+                  addLabel="Add header (duplicates preserved)"
+                />
+              )}
+            </div>
+          </div>
         )}
 
         {tab.activeSubTab === "body" && (
@@ -547,20 +687,44 @@ export const RequestPane: React.FC<RequestPaneProps> = ({ tab }) => {
               {tab.request.request.body.type === "binary" && (
                 <div className="p-4 flex flex-col gap-2 max-w-lg">
                   <label className="text-xs text-[var(--text-secondary)]">Local File Path</label>
-                  <input
-                    value={tab.request.request.body.filePath}
-                    onChange={(e) =>
-                      updateTabRequest(tab.id, (r) => ({
-                        ...r,
-                        request: {
-                          ...r.request,
-                          body: { type: "binary", filePath: e.target.value },
-                        },
-                      }))
-                    }
-                    placeholder="C:\path\to\file.bin"
-                    className="px-2.5 py-1.5 text-xs font-mono-code rounded bg-[var(--bg-1)] border border-[var(--border)]"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={tab.request.request.body.filePath}
+                      onChange={(e) =>
+                        updateTabRequest(tab.id, (r) => ({
+                          ...r,
+                          request: {
+                            ...r.request,
+                            body: { type: "binary", filePath: e.target.value },
+                          },
+                        }))
+                      }
+                      placeholder="C:\path\to\file.bin"
+                      className="flex-1 px-2.5 py-1.5 text-xs font-mono-code rounded bg-[var(--bg-1)] border border-[var(--border)]"
+                    />
+                    <button
+                      onClick={async () => {
+                        if (!isTauri()) return;
+                        const selected = await openDialog({
+                          multiple: false,
+                          title: "Select Binary Request Body File",
+                        });
+                        if (typeof selected === "string") {
+                          updateTabRequest(tab.id, (r) => ({
+                            ...r,
+                            request: {
+                              ...r.request,
+                              body: { type: "binary", filePath: selected },
+                            },
+                          }));
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg-1)] hover:bg-[var(--bg-2)]"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      Browse…
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
