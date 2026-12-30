@@ -36,7 +36,7 @@ import { RunnerView } from "@/features/runner/RunnerView";
 import { ToolboxView } from "@/features/toolbox/ToolboxView";
 import { ImportExportView } from "@/features/import-export/ImportExportView";
 import { SettingsView } from "@/features/settings/SettingsView";
-import { methodColor, type ActiveView } from "@/types/solaris";
+import { methodColor, shortMethodLabel, type ActiveView } from "@/types/solaris";
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
   { id: "collections", label: "Collections", icon: <FolderKanban className="w-[18px] h-[18px]" /> },
@@ -213,12 +213,12 @@ export const App: React.FC = () => {
 
         <button
           onClick={() => setCommandPaletteOpen(true)}
-          className="hidden sm:flex items-center gap-2 px-3 py-1 rounded border border-[var(--border)] bg-[var(--bg-0)] text-[11.5px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-secondary)] w-72 justify-between transition-colors"
+          className="hidden sm:flex items-center gap-2 px-3 py-1 rounded border border-[var(--border)] bg-[var(--bg-0)] text-[11.5px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-secondary)] w-80 justify-between transition-colors whitespace-nowrap"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <Command className="w-3 h-3" /> Search or run command...
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Command className="w-3 h-3 shrink-0" /> Search or run command...
           </span>
-          <kbd className="font-mono-code text-[10px]">Ctrl+Shift+P</kbd>
+          <kbd className="font-mono-code text-[10px] shrink-0">Ctrl+Shift+P</kbd>
         </button>
 
         <div className="flex items-center gap-1">
@@ -366,7 +366,7 @@ export const App: React.FC = () => {
                         className="font-mono-code text-[9.5px] font-bold shrink-0"
                         style={{ color: methodColor(tab.request.request.method) }}
                       >
-                        {tab.request.request.method.slice(0, 4)}
+                        {shortMethodLabel(tab.request.request.method)}
                       </span>
                       <span className="truncate">{tab.title}</span>
                       {tab.dirty && (

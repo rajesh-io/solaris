@@ -16,6 +16,25 @@
   <img alt="Format" src="https://img.shields.io/badge/format-YAML%20v1%20(comment--preserving)-1b1f27?style=flat-square" />
 </p>
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/assets/screenshot-dark.png" alt="SOLARIS Dark Theme Workspace" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/screenshot-yaml.png" alt="SOLARIS Comment-Preserving YAML Editor & Tests" width="100%" />
+      <p align="center"><sub>Comment-Preserving YAML v1 Editor &amp; Test Results</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/screenshot-light.png" alt="SOLARIS Light Theme Workspace" width="100%" />
+      <p align="center"><sub>Light Theme Workspace</sub></p>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Why SOLARIS?

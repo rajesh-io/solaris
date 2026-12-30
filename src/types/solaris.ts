@@ -511,6 +511,19 @@ export function methodColor(method: string): string {
   }
 }
 
+export function shortMethodLabel(method: string): string {
+  switch (method.toUpperCase()) {
+    case "DELETE":
+      return "DEL";
+    case "OPTIONS":
+      return "OPT";
+    case "PATCH":
+      return "PTCH";
+    default:
+      return method.toUpperCase().slice(0, 5);
+  }
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

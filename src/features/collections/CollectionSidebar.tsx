@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/stores/useAppStore";
 import { ipc, isTauri } from "@/lib/ipc";
-import { methodColor, type CollectionTreeNode, type LoadedCollection } from "@/types/solaris";
+import { methodColor, shortMethodLabel, type CollectionTreeNode, type LoadedCollection } from "@/types/solaris";
 
 export const CollectionSidebar: React.FC = () => {
   const {
@@ -156,7 +156,7 @@ export const CollectionSidebar: React.FC = () => {
             className="font-mono-code text-[9.5px] font-bold w-9 shrink-0 tracking-tight"
             style={{ color: methodColor(node.method ?? "GET") }}
           >
-            {(node.method ?? "GET").slice(0, 5)}
+            {shortMethodLabel(node.method ?? "GET")}
           </span>
           <span className="truncate flex-1">{node.name}</span>
           <div className="hidden group-hover:flex items-center gap-0.5">
