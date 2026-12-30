@@ -83,11 +83,12 @@ jobs:
           Compress-Archive -Path "$portableDir/*" -DestinationPath "$out/SOLARIS_${ver}_x64_portable.zip" -Force
           Remove-Item -Recurse -Force $portableDir
 
-          # Generate SHA256SUMS.txt
-          Get-ChildItem -File $out | ForEach-Object {
+          # Generate SHA256SUMS.txt (exclude SHA256SUMS.txt itself and collect before writing to avoid Windows file lock)
+          $checksumLines = Get-ChildItem -File $out | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)"
-          } | Out-File -FilePath "$out/SHA256SUMS.txt" -Encoding utf8NoBOM
+          }
+          $checksumLines | Out-File -FilePath "$out/SHA256SUMS.txt" -Encoding utf8NoBOM
 
           Get-ChildItem $out | Format-Table Name, Length
 
