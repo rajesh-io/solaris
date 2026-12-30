@@ -1,0 +1,44 @@
+formatVersion: "1"
+
+info:
+  name: Get Users
+  description: Retrieve list of users with comment-preserving YAML
+  tags:
+    - users
+    - read
+
+request:
+  method: GET
+  # Primary endpoint — this comment survives UI edits!
+  url: "{{base_url}}/users"
+  headers:
+    - key: Accept
+      value: application/json
+      enabled: true
+  query:
+    - key: _limit
+      value: "5"
+      enabled: true
+  auth:
+    type: inherit
+  body:
+    type: none
+
+tests:
+  - name: Status should be 200
+    type: status
+    expected: 200
+    enabled: true
+  - name: First user exists
+    type: json-path
+    target: "$[0].id"
+    expected: 1
+    enabled: true
+
+scripts:
+  postResponse: |-
+    pm.test("Returns non-empty user array", function () {
+      const users = pm.response.json();
+      pm.expect(users).to.be.an("array");
+      pm.expect(users.length).to.be.above(0);
+    });

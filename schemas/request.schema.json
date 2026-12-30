@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rajesh-io/solaris/schemas/request.schema.json",
+  "title": "SOLARIS Request YAML v1",
+  "type": "object",
+  "required": ["formatVersion", "info", "request"],
+  "properties": {
+    "formatVersion": { "const": "1" },
+    "info": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "version": { "type": ["string", "null"] },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["method", "url"],
+      "properties": {
+        "method": { "type": "string" },
+        "url": { "type": "string" },
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "value"],
+            "properties": {
+              "key": { "type": "string" },
+              "value": { "type": "string" },
+              "enabled": { "type": "boolean" },
+              "description": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "value"],
+            "properties": {
+              "key": { "type": "string" },
+              "value": { "type": "string" },
+              "enabled": { "type": "boolean" },
+              "description": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "auth": { "type": "object" },
+        "body": { "type": "object" }
+      }
+    },
+    "settings": { "type": "object" },
+    "variables": { "type": "object" },
+    "scripts": {
+      "type": "object",
+      "properties": {
+        "preRequest": { "type": ["string", "null"] },
+        "postResponse": { "type": ["string", "null"] }
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "expected"],
+        "properties": {
+          "name": { "type": "string" },
+          "type": {
+            "enum": ["status", "header", "json-path", "body-contains", "body-equals", "response-time-lt"]
+          },
+          "target": { "type": ["string", "null"] },
+          "expected": {},
+          "enabled": { "type": "boolean" }
+        }
+      }
+    },
+    "examples": { "type": "array" }
+  }
+}

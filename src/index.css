@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+:root,
+.dark {
+  --bg-0: #0e1014;
+  --bg-1: #14171d;
+  --bg-2: #1b1f27;
+  --bg-3: #232833;
+  --bg-active: #282e3b;
+  --border: #252a35;
+  --border-strong: #343b4a;
+  --text-primary: #e8ecf2;
+  --text-secondary: #9ba3b4;
+  --text-muted: #6b7487;
+  --accent: #e09f3e;
+  --accent-hover: #eca94a;
+  --accent-soft: rgba(224, 159, 62, 0.13);
+  --accent-text: #111419;
+
+  --success: #4db380;
+  --success-soft: rgba(77, 179, 128, 0.14);
+  --warning: #e09f3e;
+  --warning-soft: rgba(224, 159, 62, 0.14);
+  --danger: #df6b6b;
+  --danger-soft: rgba(223, 107, 107, 0.14);
+  --info: #5b9bd5;
+  --info-soft: rgba(91, 155, 213, 0.14);
+
+  --method-get: #4db380;
+  --method-post: #e09f3e;
+  --method-put: #5b9bd5;
+  --method-patch: #c98bb9;
+  --method-delete: #df6b6b;
+  --method-head: #7fa3b8;
+  --method-options: #a39e8f;
+  --method-trace: #8c8f99;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+}
+
+.light {
+  --bg-0: #ffffff;
+  --bg-1: #f6f7f9;
+  --bg-2: #eceef2;
+  --bg-3: #e2e5eb;
+  --bg-active: #d9dde5;
+  --border: #dfe3ea;
+  --border-strong: #c6ccd8;
+  --text-primary: #141820;
+  --text-secondary: #50596b;
+  --text-muted: #7a8396;
+  --accent: #be7916;
+  --accent-hover: #a56710;
+  --accent-soft: rgba(190, 121, 22, 0.11);
+  --accent-text: #ffffff;
+
+  --success: #1f8a55;
+  --success-soft: rgba(31, 138, 85, 0.11);
+  --warning: #b37412;
+  --warning-soft: rgba(179, 116, 18, 0.12);
+  --danger: #c83e3e;
+  --danger-soft: rgba(200, 62, 62, 0.11);
+  --info: #2d73b5;
+  --info-soft: rgba(45, 115, 181, 0.11);
+
+  --method-get: #1f8a55;
+  --method-post: #b37412;
+  --method-put: #2d73b5;
+  --method-patch: #9b4f89;
+  --method-delete: #c83e3e;
+  --method-head: #4d7085;
+  --method-options: #6d695c;
+  --method-trace: #636773;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-0);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Crisp thin desktop scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Input & focus polish */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* CodeMirror sizing inside flex containers */
+.cm-editor {
+  height: 100%;
+  background: var(--bg-0) !important;
+  color: var(--text-primary) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 13px;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+.cm-gutters {
+  background: var(--bg-1) !important;
+  color: var(--text-muted) !important;
+  border-right: 1px solid var(--border) !important;
+}
+
+.cm-activeLineGutter,
+.cm-activeLine {
+  background: rgba(255, 255, 255, 0.03) !important;
+}
+
+.light .cm-activeLineGutter,
+.light .cm-activeLine {
+  background: rgba(0, 0, 0, 0.03) !important;
+}
+
+.cm-cursor {
+  border-left-color: var(--accent) !important;
+}
+
+/* Subtle panel resize handle */
+.resize-handle-h {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color 120ms ease;
+  flex-shrink: 0;
+}
+
+.resize-handle-h:hover,
+.resize-handle-h.dragging {
+  background: var(--accent);
+}
+
+.resize-handle-v {
+  height: 4px;
+  cursor: row-resize;
+  background: transparent;
+  transition: background-color 120ms ease;
+  flex-shrink: 0;
+}
+
+.resize-handle-v:hover,
+.resize-handle-v.dragging {
+  background: var(--accent);
+}
+
+/* Subtle micro-animation */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 140ms ease-out;
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rajesh-io/solaris/schemas/collection.schema.json",
+  "title": "SOLARIS Collection YAML v1",
+  "type": "object",
+  "required": ["formatVersion", "info"],
+  "properties": {
+    "formatVersion": { "const": "1" },
+    "info": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "version": { "type": ["string", "null"] },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "timeoutMs": { "type": "integer", "minimum": 100 },
+        "followRedirects": { "type": "boolean" },
+        "validateCertificates": { "type": "boolean" },
+        "maxRedirects": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "variables": { "type": "object" },
+    "auth": { "type": "object" },
+    "headers": { "type": "array" },
+    "environments": { "type": "array", "items": { "type": "string" } },
+    "folders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "path"],
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+SOLARIS
+Copyright 2026 SOLARIS Contributors
+
+This product includes software developed by SOLARIS Contributors,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Core third-party components include:
+- Rust (MIT OR Apache-2.0)
+- Tauri 2 (MIT OR Apache-2.0)
+- oneyaml (MIT OR Apache-2.0)
+- reqwest / rustls (MIT OR Apache-2.0)
+- rusqlite / SQLite (MIT / Public Domain)
+- rquickjs / QuickJS-NG (MIT)
+- React / Vite / Tailwind CSS / CodeMirror 6 / Radix UI / Lucide Icons (MIT)
+
+SOLARIS is an independent open-source project and is not affiliated with
+or endorsed by Bruno, Postman, Inc., or any other API client vendor.
