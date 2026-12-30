@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/social-preview.jpg" alt="SOLARIS — YAML-Native, Rust-Powered API Client" width="100%" />
+  <img src="docs/assets/social-preview.png" alt="SOLARIS — YAML-Native, Rust-Powered API Client" width="100%" />
 </p>
 
 <h1 align="center">SOLARIS</h1>
